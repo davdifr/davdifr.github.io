@@ -21,10 +21,10 @@ timezone: Europe/Rome
 # and rendered as the site title in the sidebar, so keep it as the full name.
 title: Davide Di Francesco
 
-tagline: Software Developer · Angular & TypeScript # it will display as the subtitle
+tagline: Software Engineer · Angular & TypeScript # it will display as the subtitle
 
 description: >- # used by seo meta and the atom feed
-  Personal site of Davide Di Francesco, a software developer working with Angular,
+  Personal site of Davide Di Francesco, a software engineer working with Angular,
   TypeScript and RxJS — notes on front-end architecture and AI-assisted coding.
 
 # Fill in the protocol & hostname for your site.
