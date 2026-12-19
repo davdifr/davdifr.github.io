@@ -92,6 +92,32 @@ a:focus-visible {
   background-attachment: fixed;
 }
 
+/* The neighbourhood on the hero (city.js) scrolls with the page. The mask keeps
+   its dots clear of the text and softens its top and bottom. */
+.city {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100svh;
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16%, #000 80%, transparent), radial-gradient(ellipse 56% 66% at 16% 70%, transparent 74%, #000 112%);
+  mask-image: linear-gradient(to bottom, transparent, #000 16%, #000 80%, transparent), radial-gradient(ellipse 56% 66% at 16% 70%, transparent 74%, #000 112%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.has-city .city {
+  visibility: visible;
+}
+
+.has-city .hero {
+  background: none;
+}
+
 /* Top bar -------------------------------------------------------------- */
 
 .bar {
@@ -563,6 +589,11 @@ main {
 
   .bar__blog {
     margin-left: auto;
+  }
+
+  .city {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 5%, #000 14%, #000 30%, transparent 43%);
+    mask-image: linear-gradient(to bottom, transparent 5%, #000 14%, #000 30%, transparent 43%);
   }
 
   /* The dot floor runs behind the name here, so give the text a dark base. */

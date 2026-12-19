@@ -1,7 +1,9 @@
 // Landing page: a WebGL field of dots laid out like a layout grid, plus the
 // small bits of scroll choreography around it. No dependencies.
 //
-// On the hero the grid lies back as a floor and rolls in slow waves. Through
+// The hero has a neighbourhood in dots on a canvas of its own (city.js), and the
+// grid only comes in below it. Without it the grid lies back as a floor on the
+// hero and rolls in slow waves, as it does on the contact section. Through
 // the content it stands up flat behind the text and lights the page's own
 // column lines, like a grid overlay in the dev tools. Dots swell softly around
 // the pointer, and scrolling makes the grid shimmer faintly with its speed.
@@ -132,6 +134,7 @@ uniform float uCamDist;
 uniform float uTime;
 uniform float uWave;    // 1 on the hero (floor, waves), 0 in the content (flat)
 uniform float uPitch;
+uniform float uShow;    // 0 while the neighbourhood has the hero to itself
 uniform vec2 uOffset;
 uniform vec2 uExtent;   // half size of the grid, for the fade at its edges
 uniform float uSpacing;
@@ -191,7 +194,7 @@ void main() {
 
   vSize = size;
   float alpha = mix(0.16 + 0.34 * onEdge, 0.62, uWave) + 0.12 * shimmer + 0.3 * near;
-  vAlpha = alpha * edgeFade * mix(1.0, fog, uWave) * (0.85 + 0.15 * seed);
+  vAlpha = alpha * edgeFade * mix(1.0, fog, uWave) * (0.85 + 0.15 * seed) * uShow;
 }
 `;
 
@@ -217,6 +220,20 @@ function compile(gl, type, source) {
   return shader;
 }
 
+function makeProgram(gl, vert, frag, uniforms) {
+  const program = gl.createProgram();
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vert));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, frag));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  const a = {};
+  for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES); i++) {
+    const { name } = gl.getActiveAttrib(program, i);
+    a[name] = gl.getAttribLocation(program, name);
+  }
+  return { program, a, u: Object.fromEntries(uniforms.map((name) => [name, gl.getUniformLocation(program, name)])) };
+}
+
 function perspective(fovY, aspect, near, far) {
   const f = 1 / Math.tan(fovY / 2);
   const nf = 1 / (near - far);
@@ -235,6 +252,33 @@ const smooth = (t) => {
 };
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// Leaving for the blog, the page transition snapshots this page, and some
+// Chrome versions (151) snapshot a WebGL canvas as a white sheet. So the canvas
+// is copied onto a plain 2D one for the snapshot, and put back if the page
+// comes back from the back/forward cache.
+function stillOnLeave(canvas) {
+  let still = null;
+  window.addEventListener('pageswap', (e) => {
+    if (!e.viewTransition || canvas.style.display === 'none') return;
+    still = document.createElement('canvas');
+    still.className = canvas.className;
+    still.style.cssText = canvas.style.cssText;
+    still.setAttribute('aria-hidden', 'true');
+    still.width = canvas.width;
+    still.height = canvas.height;
+    still.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.before(still);
+    // Not `hidden`: the stylesheet sets display: block.
+    canvas.style.display = 'none';
+  });
+  window.addEventListener('pageshow', () => {
+    if (!still) return;
+    still.remove();
+    still = null;
+    canvas.style.display = '';
+  });
+}
+
 function startField(canvas) {
   // preserveDrawingBuffer: the page transition to the blog snapshots this page
   // after the last frame has been presented, and without it the snapshot finds
@@ -243,17 +287,9 @@ function startField(canvas) {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL unavailable');
 
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERT));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAG));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  const { program, u } = makeProgram(gl, VERT, FRAG, ['uProj', 'uCamDist', 'uTime', 'uWave', 'uPitch', 'uShow', 'uOffset', 'uExtent', 'uSpacing', 'uEdges', 'uVel', 'uMouse', 'uMouseOn', 'uAspect', 'uDot']);
   gl.useProgram(program);
 
-  const u = {};
-  for (const name of ['uProj', 'uCamDist', 'uTime', 'uWave', 'uPitch', 'uOffset', 'uExtent', 'uSpacing', 'uEdges', 'uVel', 'uMouse', 'uMouseOn', 'uAspect', 'uDot']) {
-    u[name] = gl.getUniformLocation(program, name);
-  }
   const CAM = 4.4;
   const FOV = (34 * Math.PI) / 180;
   // World units per half viewport height at z = 0.
@@ -348,10 +384,12 @@ function startField(canvas) {
   let lastY = window.scrollY;
   let lastT = performance.now();
 
-  // The floor on the hero and again on the contact section, the flat grid in
-  // between.
+  // The floor on the hero, unless the neighbourhood is there, and again on the
+  // contact section, the flat grid in between.
+  let town = false;
+  const gridIn = () => (town ? smooth((window.scrollY / window.innerHeight - 0.35) / 0.5) : 1);
   const nearContact = () => smooth((window.scrollY + window.innerHeight - contact.offsetTop) / (window.innerHeight * 0.8));
-  const targetWave = () => Math.max(1 - smooth(window.scrollY / (window.innerHeight * 0.8)), nearContact());
+  const targetWave = () => Math.max(town ? 0 : 1 - smooth(window.scrollY / (window.innerHeight * 0.8)), nearContact());
 
   function frame(now) {
     const t = now / 1000;
@@ -374,6 +412,7 @@ function startField(canvas) {
     const offY = k * (isNarrow ? lerp(0.05, -0.55, nearContact()) : lerp(-0.42, -0.66, nearContact()));
 
     gl.uniform1f(u.uTime, reduceMotion ? 0 : t);
+    gl.uniform1f(u.uShow, gridIn());
     gl.uniform1f(u.uWave, k);
     gl.uniform1f(u.uPitch, pitch);
     gl.uniform2f(u.uOffset, 0, offY);
@@ -394,41 +433,59 @@ function startField(canvas) {
     window.addEventListener('scroll', redraw, { passive: true });
   }
   requestAnimationFrame(frame);
-  canvas.classList.add('is-ready');
-
-  // Leaving for the blog, the page transition snapshots this page, and some
-  // Chrome versions (151) snapshot a WebGL canvas as a white sheet. So the grid
-  // is copied onto a plain 2D canvas for the snapshot, and put back if the page
-  // comes back from the back/forward cache.
-  let still = null;
-  window.addEventListener('pageswap', (e) => {
-    if (!e.viewTransition) return;
-    still = document.createElement('canvas');
-    still.className = canvas.className;
-    still.setAttribute('aria-hidden', 'true');
-    still.width = canvas.width;
-    still.height = canvas.height;
-    still.getContext('2d').drawImage(canvas, 0, 0);
-    canvas.before(still);
-    // Not `hidden`: .field sets display: block.
-    canvas.style.display = 'none';
-  });
-  window.addEventListener('pageshow', () => {
-    still?.remove();
-    still = null;
-    canvas.style.display = '';
-  });
-
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     document.documentElement.classList.add('no-webgl');
   });
+  stillOnLeave(canvas);
+
+  return {
+    // With the neighbourhood up, the grid goes straight to its flat state.
+    ready(withTown) {
+      town = withTown;
+      if (!canvas.classList.contains('is-ready')) waveMix = targetWave();
+      canvas.classList.add('is-ready');
+      if (reduceMotion) requestAnimationFrame(frame);
+    },
+  };
 }
 
+let field = null;
 const canvas = document.querySelector('[data-field]');
 try {
-  startField(canvas);
+  field = startField(canvas);
 } catch (err) {
   console.warn('Dot field disabled:', err);
   document.documentElement.classList.add('no-webgl');
+}
+
+/* Neighbourhood on the hero ---------------------------------------------- */
+
+// The grid waits for it before showing, so its floor doesn't flash up first; if
+// it fails, or takes too long, the floor takes the hero as it always did.
+if (field) {
+  const town = document.querySelector('[data-city]');
+  const root = document.documentElement;
+  const late = setTimeout(() => field.ready(false), 2500);
+  import('./city.js')
+    .then(({ startCity }) => startCity(town, makeProgram))
+    .then(() => {
+      clearTimeout(late);
+      root.classList.add('has-city');
+      field.ready(true);
+      stillOnLeave(town);
+      // It scrolls away with the hero, fading into the grid on the way.
+      const fade = () => (town.style.opacity = 1 - smooth(window.scrollY / (window.innerHeight * 0.7)));
+      window.addEventListener('scroll', fade, { passive: true });
+      fade();
+      town.addEventListener('webglcontextlost', () => {
+        root.classList.remove('has-city');
+        field.ready(false);
+      });
+    })
+    .catch((err) => {
+      clearTimeout(late);
+      console.warn('Neighbourhood disabled:', err);
+      field.ready(false);
+    });
 }

@@ -32,6 +32,8 @@ layout: null
         }
       });
     </script>
+    <link rel="modulepreload" href="{{ '/assets/home/city.js' | relative_url }}">
+    <link rel="preload" as="fetch" crossorigin href="{{ '/assets/home/city.json' | relative_url }}">
     <script type="module" src="{{ '/assets/home/home.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 
     {% include analytics.html %}
@@ -41,6 +43,7 @@ layout: null
 
   <body>
     <canvas class="field" data-field aria-hidden="true"></canvas>
+    <canvas class="city" data-city aria-hidden="true"></canvas>
 
     <header class="bar">
       <a class="bar__mark" href="#top" aria-label="Back to top">DDF<span>/</span></a>
@@ -220,6 +223,7 @@ layout: null
 
     <footer class="foot">
       <span>© {{ site.time | date: '%Y' }} {{ site.social.name }}</span>
+      <span>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
     </footer>
   </body>
 </html>
