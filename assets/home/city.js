@@ -690,10 +690,10 @@ export async function startCity(canvas, makeProgram, gridOf) {
     canvas.height = Math.round(h * dpr);
     gl.viewport(0, 0, canvas.width, canvas.height);
 
-    // A phone's toolbar coming and going changes the height a little all the
-    // time: the view stays as it is, and the grid's rows just move along.
-    if (w === laid && Math.abs(h - hero) < 120) return;
-    hero = h;
+    // Where the canvas can't keep its height (home.css), a phone's toolbar changes
+    // it a little all the time: the view stays as it is, the grid's rows move along.
+    if (w === laid && Math.abs(window.innerHeight - hero) < 120) return;
+    hero = window.innerHeight;
     // While a window is being dragged to size, only once it stops.
     clearTimeout(relay);
     if (laid) relay = setTimeout(() => (lay(), queue()), 120);
@@ -805,7 +805,7 @@ export async function startCity(canvas, makeProgram, gridOf) {
 
   // How far the scroll wants it. It follows with a little delay, so the steps of
   // a mouse wheel don't show, and a jump down the page still plays out.
-  const wanted = () => Math.min(1, Math.max(0, window.scrollY / (h * TRAVEL)));
+  const wanted = () => Math.min(1, Math.max(0, window.scrollY / (hero * TRAVEL)));
 
   // Draws only while something moves: the intro, the scroll, the pointer, or a
   // train. Nothing at all once the grid has taken over.

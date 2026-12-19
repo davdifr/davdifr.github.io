@@ -61,11 +61,19 @@ a:focus-visible {
 
 /* Dot field ------------------------------------------------------------ */
 
+/* The canvases keep one height while a phone's toolbar comes and goes: following
+   it they would be emptied and laid out again all through the scroll. */
+.field,
+.city,
+.office {
+  height: 100%;
+  height: 100lvh;
+}
+
 .field {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100%;
   display: block;
   opacity: 0;
   transition: opacity 1.6s ease;
@@ -99,10 +107,17 @@ a:focus-visible {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100%;
   display: block;
   visibility: hidden;
   pointer-events: none;
+}
+
+/* It scrolls with the page while the building is in sight (office.js), so it is
+   taller than the window, for the bit of scroll before it is drawn again. */
+.office {
+  inset: -100px 0 auto;
+  height: calc(100% + 200px);
+  height: calc(100lvh + 200px);
 }
 
 .has-city .city {

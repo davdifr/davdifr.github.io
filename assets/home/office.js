@@ -313,15 +313,19 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
   let sway = 0; // 0 the lines in their columns, 1 bent in to the streets
   let show = 0; // 0 the page's own grid, 1 the one here
   let last = 0, queued = false, blank = true;
+  // How far the canvas goes past the window, at the top and at the bottom. All is
+  // worked out from the window's corner, and moved down by this to be drawn.
+  const over = -parseFloat(getComputedStyle(canvas).top);
 
+  // True if there was anything to do: it empties the canvas.
   function resize() {
-    w = canvas.clientWidth;
-    h = canvas.clientHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nw = canvas.clientWidth, nh = canvas.clientHeight - 2 * over, nd = Math.min(window.devicePixelRatio || 1, 2);
+    if (nw === w && nh === h && nd === dpr) return false;
+    [w, h, dpr] = [nw, nh, nd];
     canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    canvas.height = Math.round((h + 2 * over) * dpr);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    if (!w || !h) return;
+    if (!w || !h) return true;
     zoom = narrow.matches ? 3.5 : 5 * Math.min(1.25, Math.max(0.9, h / 900));
     const grid = gridOf(), x = place().x;
     step = grid.step;
@@ -331,6 +335,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
     const ground = layGround(taken, { reach: Math.max(1.35 * Math.hypot(w, h), 2 * h), zoom, step, x: grid.x - x, columns });
     groundCount = ground.length / 8;
     upload(ground, groundBuffer);
+    return true;
   }
 
   // The middle of the building on the canvas, when the ground is flat.
@@ -340,17 +345,28 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
   }
 
   // Where the building is down the window: 0 at the top, 1 at the bottom. It
-  // stands in between, and is flat before it leaves.
+  // stands in between, and is flat before it leaves. Against the canvas's height:
+  // a phone's toolbar changes the window's during the scroll.
   const IN = [1.05, 0.56], OUT = [0.36, -0.08];
   // The ground here takes over from the page's grid once the hero's town is done,
   // and gives it back when the streets have left over the top.
   const LAST = -0.88;
-  const first = () => Math.min(1.3, place().y / window.innerHeight + window.scrollY / window.innerHeight - 1);
+  const first = () => Math.min(1.3, (place().y + window.scrollY) / h - 1);
   const ramp = (c, from, to) => Math.min(1, Math.max(0, (c - from) / (to - from)));
   const upAt = (c) => Math.min(ramp(c, ...IN), ramp(c, OUT[1], OUT[0]));
   const showAt = (c) => Math.min(ramp(c, first(), first() - 0.05), ramp(c, LAST, LAST + 0.05));
   const swayAt = (c) => ramp(c, first() - 0.05, 0.8);
   const flatness = (m) => 1 - ease(m);
+
+  // The browser scrolls the text by itself, some frames ahead of what is drawn
+  // here: on a phone the building would trail behind its title. So the canvas goes
+  // with the page too, but for either end, where the ground is the page's grid and
+  // stands still: it changes over halfway through the slide (see `slideAt`).
+  function attach(c) {
+    const on = reduceMotion || (c < first() - SLIDE / 2 && c > LAST + SLIDE / 2);
+    canvas.style.position = on ? 'absolute' : '';
+    canvas.style.transform = on ? `translateY(${window.scrollY}px)` : '';
+  }
 
   // The page's grid doesn't scroll, the ground does: at either end it slides from
   // one to the other, and as far as it takes to end up dot on dot.
@@ -376,8 +392,8 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
     const out = [], bent = reduceMotion ? 1 : ease(sway);
     const far = STRAIGHT * zoom + BEND * h, last = Math.round(far / step);
     const row = (j) => at.y + slide + j * step;
-    const dot = (x, y, z, light) => y > -20 && y < h + 20 && out.push(x, y, z, light);
-    const from = Math.floor((-20 - at.y - slide) / step), to = Math.ceil((h + 20 - at.y - slide) / step);
+    const dot = (x, y, z, light) => y > -20 && y < h + 2 * over + 20 && out.push(x, y, z, light);
+    const from = Math.floor((-20 - at.y - slide) / step), to = Math.ceil((h + 2 * over + 20 - at.y - slide) / step);
     const [left, right] = [at.x + columns[0], at.x + columns[1]];
     columns.forEach((column, i) => {
       const x = at.x + column;
@@ -417,13 +433,13 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
   }
 
   function draw() {
-    const H = window.innerHeight, at = place();
+    const { x, y } = place(), at = { x, y: y + over };
     const flat = reduceMotion ? 0 : flatness(up);
-    const slide = reduceMotion ? 0 : slideAt(at.y, H);
+    const slide = reduceMotion ? 0 : slideAt(y, h);
     const tilt = ELEVATION + (Math.PI / 2 - ELEVATION) * flat;
     const use = ({ program, u }) => {
       gl.useProgram(program);
-      gl.uniform2f(u.uView, w, h);
+      gl.uniform2f(u.uView, w, h + 2 * over);
       gl.uniform2f(u.uCentre, at.x, at.y + 5 * zoom * (1 - flat));
       gl.uniform1f(u.uZoom, zoom);
       gl.uniform1f(u.uTurn, (TURN + pointer.turn) * (1 - flat));
@@ -450,7 +466,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
 
     use(point);
     const { u, a } = point;
-    gl.uniform2f(u.uMouse, pointer.x, pointer.y);
+    gl.uniform2f(u.uMouse, pointer.x, pointer.y + over);
     gl.uniform1f(u.uMouseOn, pointer.on);
     gl.uniform1f(u.uDot, (narrow.matches ? 1.5 : 1.9) * dpr);
     gl.uniform1f(u.uGridDot, (narrow.matches ? 2.2 : 2.4) * dpr);
@@ -479,7 +495,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
     const line = trace(at, flat, slide, on);
     for (let i = 3; i < line.length; i += 4) line[i] *= show;
     gl.useProgram(thread.program);
-    gl.uniform2f(thread.u.uView, w, h);
+    gl.uniform2f(thread.u.uView, w, h + 2 * over);
     gl.uniform1f(thread.u.uGridDot, (narrow.matches ? 2.2 : 2.4) * dpr);
     gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, line, gl.DYNAMIC_DRAW);
@@ -488,7 +504,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
     gl.drawArrays(gl.POINTS, 0, line.length / 4);
     gl.disableVertexAttribArray(thread.a.aPos);
   }
-  const where = () => place().y / window.innerHeight;
+  const where = () => place().y / h;
   function frame(now) {
     queued = false;
     const c = where(), follow = reduceMotion ? 1 : 1 - Math.exp(-Math.min(50, now - last) / 110);
@@ -500,6 +516,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
     pointer.on += (pointer.targetOn - pointer.on) * 0.1;
     pointer.turn += (pointer.targetTurn - pointer.turn) * 0.06;
     canvas.style.visibility = show > 0 ? 'visible' : 'hidden';
+    attach(c);
     if (show > 0 || !blank) draw();
     const moving = Math.abs(pointer.targetOn - pointer.on) > 0.004 || Math.abs(pointer.targetTurn - pointer.turn) > 0.0002;
     if ([up, sway, show].some((value, i) => value !== targets[i]) || (moving && show > 0)) queue();
@@ -529,7 +546,7 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
   window.addEventListener('scroll', queue, { passive: true });
   window.addEventListener('resize', queue);
   new ResizeObserver(() => {
-    resize();
+    if (!resize()) return;
     draw();
     queue();
   }).observe(canvas);

@@ -310,6 +310,7 @@ function startField(canvas) {
   const body = document.querySelector('.block__body');
   const label = document.querySelector('.block > .label');
   let dpr = 1;
+  let size = '';
   let aspect = 1;
   let count = 0;
   let worldPerPx = 1;
@@ -321,7 +322,7 @@ function startField(canvas) {
   // of dots falls exactly on the one left of the text, the others light the
   // dots nearest to them.
   function build() {
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = window.innerWidth, H = canvas.clientHeight;
     worldPerPx = (2 * HALF_H) / H;
     const step = (narrow.matches ? 16 : 18) * worldPerPx;
     const toWorld = (px) => (px - W / 2) * worldPerPx;
@@ -358,6 +359,10 @@ function startField(canvas) {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
+    // A phone's toolbar resizes the window, but not the canvas.
+    const now = [w, h, dpr, window.innerWidth].join();
+    if (now === size) return;
+    size = now;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     aspect = w / h;
@@ -373,7 +378,7 @@ function startField(canvas) {
   const pointer = { x: 0, y: 0, on: 0, targetOn: 0, seen: 0 };
   const onMove = (e) => {
     pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-    pointer.y = 1 - (e.clientY / window.innerHeight) * 2;
+    pointer.y = 1 - (e.clientY / canvas.clientHeight) * 2;
     pointer.targetOn = 1;
     pointer.seen = performance.now();
   };
