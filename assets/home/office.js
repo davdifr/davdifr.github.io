@@ -398,10 +398,11 @@ export async function startOffice(canvas, spot, makeProgram, gridOf) {
           for (; next <= gone + d; next += step) {
             const t = (next - gone) / d, px = p[0] + (q[0] - p[0]) * t, py = p[1] + (q[1] - p[1]) * t;
             const by = 1 - ease((Math.hypot((px - at.x) / ROOM[0], (py - at.y) / ROOM[1]) / zoom - 0.5) / 0.5);
-            // Low on the way, and all but gone behind the text, as on the hero.
+            // Low on the way, and lower behind the text. A small window has little
+            // room for the curves, so there they keep more light.
             const off = ease(Math.abs(px - x) / 70);
             const behind = ease((px - left) / 60) * ease((right - px) / 60);
-            let light = 0.4625 + (0.25 - 0.13 * behind - 0.4625) * off;
+            let light = 0.4625 + ((narrow.matches ? 0.34 : 0.3) - 0.11 * behind - 0.4625) * off;
             // Above the standing building a street runs away to the back: there the
             // line fades out instead of turning round to meet it.
             if (side < 0) light *= 1 - (1 - flat) * ease((next / length) / 0.4);
