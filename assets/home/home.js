@@ -1,8 +1,8 @@
 // Landing page: a WebGL field of dots laid out like a layout grid, plus the
 // small bits of scroll choreography around it. No dependencies.
 //
-// The hero has a neighbourhood in dots on a canvas of its own (city.js), and the
-// grid only comes in below it. Without it the grid lies back as a floor on the
+// The hero has a neighbourhood in dots on a canvas of its own (city.js), which
+// scrolling lays flat, down to the grid. Without it the grid lies back as a floor on the
 // hero and rolls in slow waves, as it does on the contact section. Through
 // the content it stands up flat behind the text and lights the page's own
 // column lines, like a grid overlay in the dev tools. Dots swell softly around
@@ -134,7 +134,7 @@ uniform float uCamDist;
 uniform float uTime;
 uniform float uWave;    // 1 on the hero (floor, waves), 0 in the content (flat)
 uniform float uPitch;
-uniform float uShow;    // 0 while the neighbourhood has the hero to itself
+uniform float uShow;    // 0 until the neighbourhood's dots have landed on the grid
 uniform vec2 uOffset;
 uniform vec2 uExtent;   // half size of the grid, for the fade at its edges
 uniform float uSpacing;
@@ -313,6 +313,8 @@ function startField(canvas) {
   let aspect = 1;
   let count = 0;
   let worldPerPx = 1;
+  let anchorPx = 0;
+  let edges = [];
 
   // The grid's pitch is in CSS pixels, so it matches the page at any size. The
   // lit lines run half a gap outside the columns, clear of the text; a column
@@ -326,7 +328,8 @@ function startField(canvas) {
     const b = body.getBoundingClientRect();
     const l = label.getBoundingClientRect().left;
     const pad = narrow.matches ? l / 2 : 16;
-    const anchor = toWorld(b.left - pad);
+    anchorPx = b.left - pad;
+    const anchor = toWorld(anchorPx);
     // Wide enough for the tilted floor, deep enough to reach its horizon.
     const ex = HALF_H * aspect * 1.6, ey = HALF_H * 2.2;
     const x0 = anchor - Math.ceil((anchor + ex) / step) * step;
@@ -345,7 +348,7 @@ function startField(canvas) {
     gl.uniform2f(u.uExtent, ex, ey);
     gl.uniform1f(u.uSpacing, step);
 
-    const edges = narrow.matches ? [b.left - pad, b.right + pad] : [l - pad, b.left - pad, b.right + pad, W - l + pad];
+    edges = narrow.matches ? [b.left - pad, b.right + pad] : [l - pad, b.left - pad, b.right + pad, W - l + pad];
     const w = edges.map(toWorld);
     while (w.length < 4) w.push(1e3);
     gl.uniform4f(u.uEdges, w[0], w[1], w[2], w[3]);
@@ -386,8 +389,7 @@ function startField(canvas) {
 
   // The floor on the hero, unless the neighbourhood is there, and again on the
   // contact section, the flat grid in between.
-  let town = false;
-  const gridIn = () => (town ? smooth((window.scrollY / window.innerHeight - 0.35) / 0.5) : 1);
+  let town = null;
   const nearContact = () => smooth((window.scrollY + window.innerHeight - contact.offsetTop) / (window.innerHeight * 0.8));
   const targetWave = () => Math.max(town ? 0 : 1 - smooth(window.scrollY / (window.innerHeight * 0.8)), nearContact());
 
@@ -412,7 +414,7 @@ function startField(canvas) {
     const offY = k * (isNarrow ? lerp(0.05, -0.55, nearContact()) : lerp(-0.42, -0.66, nearContact()));
 
     gl.uniform1f(u.uTime, reduceMotion ? 0 : t);
-    gl.uniform1f(u.uShow, gridIn());
+    gl.uniform1f(u.uShow, town ? town.handover() : 1);
     gl.uniform1f(u.uWave, k);
     gl.uniform1f(u.uPitch, pitch);
     gl.uniform2f(u.uOffset, 0, offY);
@@ -440,6 +442,11 @@ function startField(canvas) {
   stillOnLeave(canvas);
 
   return {
+    // Where the flat grid is on the canvas, in CSS pixels.
+    grid() {
+      const shift = (canvas.clientWidth - window.innerWidth) / 2;
+      return { x: anchorPx + shift, step: narrow.matches ? 16 : 18, edges: edges.map((x) => x + shift) };
+    },
     // With the neighbourhood up, the grid goes straight to its flat state.
     ready(withTown) {
       town = withTown;
@@ -466,26 +473,22 @@ try {
 if (field) {
   const town = document.querySelector('[data-city]');
   const root = document.documentElement;
-  const late = setTimeout(() => field.ready(false), 2500);
+  const late = setTimeout(() => field.ready(null), 2500);
   import('./city.js')
-    .then(({ startCity }) => startCity(town, makeProgram))
-    .then(() => {
+    .then(({ startCity }) => startCity(town, makeProgram, field.grid))
+    .then((city) => {
       clearTimeout(late);
       root.classList.add('has-city');
-      field.ready(true);
+      field.ready(city);
       stillOnLeave(town);
-      // It scrolls away with the hero, fading into the grid on the way.
-      const fade = () => (town.style.opacity = 1 - smooth(window.scrollY / (window.innerHeight * 0.7)));
-      window.addEventListener('scroll', fade, { passive: true });
-      fade();
       town.addEventListener('webglcontextlost', () => {
         root.classList.remove('has-city');
-        field.ready(false);
+        field.ready(null);
       });
     })
     .catch((err) => {
       clearTimeout(late);
       console.warn('Neighbourhood disabled:', err);
-      field.ready(false);
+      field.ready(null);
     });
 }
