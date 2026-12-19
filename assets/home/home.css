@@ -94,7 +94,8 @@ a:focus-visible {
 
 /* The neighbourhood on the hero (city.js). Fixed like the grid, as scrolling
    turns one into the other; it moves with the page by itself. */
-.city {
+.city,
+.office {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -408,6 +409,25 @@ main {
   color: var(--muted);
 }
 
+/* The room for the office beside and under the current job, over to the right;
+   office.js draws it on a canvas of its own, fixed like the grid. Without the
+   script, or WebGL, there is no room left for it. */
+.office-spot {
+  display: none;
+}
+
+.js .office-spot {
+  display: block;
+  width: 320px;
+  height: 320px;
+  margin: -44px calc(-1 * clamp(0px, (100vw - 1060px) / 2, 170px)) 0 auto;
+}
+
+.no-webgl .office-spot,
+.js .office-spot[hidden] {
+  display: none;
+}
+
 .project {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
@@ -554,6 +574,10 @@ main {
 /* Small screens -------------------------------------------------------- */
 
 @media (max-width: 1100px) {
+  .js .office-spot {
+    width: 390px;
+  }
+
   .specs {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -605,6 +629,12 @@ main {
 
   .post time {
     grid-column: 1 / -1;
+  }
+
+  .js .office-spot {
+    width: 256px;
+    height: 250px;
+    margin: -24px 0 0 auto;
   }
 
   .entry__meta {

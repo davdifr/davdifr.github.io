@@ -390,6 +390,7 @@ function startField(canvas) {
   // The floor on the hero, unless the neighbourhood is there, and again on the
   // contact section, the flat grid in between.
   let town = null;
+  let office = null;
   const nearContact = () => smooth((window.scrollY + window.innerHeight - contact.offsetTop) / (window.innerHeight * 0.8));
   const targetWave = () => Math.max(town ? 0 : 1 - smooth(window.scrollY / (window.innerHeight * 0.8)), nearContact());
 
@@ -414,7 +415,7 @@ function startField(canvas) {
     const offY = k * (isNarrow ? lerp(0.05, -0.55, nearContact()) : lerp(-0.42, -0.66, nearContact()));
 
     gl.uniform1f(u.uTime, reduceMotion ? 0 : t);
-    gl.uniform1f(u.uShow, town ? town.handover() : 1);
+    gl.uniform1f(u.uShow, (town ? town.handover() : 1) * (1 - (office ? office.handover() : 0)));
     gl.uniform1f(u.uWave, k);
     gl.uniform1f(u.uPitch, pitch);
     gl.uniform2f(u.uOffset, 0, offY);
@@ -445,7 +446,14 @@ function startField(canvas) {
     // Where the flat grid is on the canvas, in CSS pixels.
     grid() {
       const shift = (canvas.clientWidth - window.innerWidth) / 2;
-      return { x: anchorPx + shift, step: narrow.matches ? 16 : 18, edges: edges.map((x) => x + shift) };
+      const step = narrow.matches ? 16 : 18;
+      // A row runs 2.2 half windows below the middle (see build).
+      return { x: anchorPx + shift, y: canvas.clientHeight * 1.6, step, edges: edges.map((x) => x + shift) };
+    },
+    // While the office is up it draws the whole grid itself, leaning back.
+    leave(withOffice) {
+      office = withOffice;
+      if (reduceMotion) requestAnimationFrame(frame);
     },
     // With the neighbourhood up, the grid goes straight to its flat state.
     ready(withTown) {
@@ -491,4 +499,34 @@ if (field) {
       console.warn('Neighbourhood disabled:', err);
       field.ready(null);
     });
+}
+
+/* The office in the experience section ------------------------------------ */
+
+// Loaded a screen before it comes into view. Without it its room closes.
+const office = document.querySelector('[data-office]');
+const spot = document.querySelector('[data-office-spot]');
+if (field) {
+  new IntersectionObserver(
+    (entries, observer) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      import('./office.js')
+        .then(({ startOffice }) => startOffice(office, spot, makeProgram, field.grid))
+        .then((drawn) => {
+          field.leave(drawn);
+          stillOnLeave(office);
+          office.addEventListener('webglcontextlost', () => {
+            field.leave(null);
+            office.style.display = 'none';
+            spot.hidden = true;
+          });
+        })
+        .catch((err) => {
+          console.warn('Office disabled:', err);
+          spot.hidden = true;
+        });
+    },
+    { rootMargin: '100% 0px' },
+  ).observe(spot);
 }

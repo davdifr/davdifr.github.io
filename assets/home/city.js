@@ -17,7 +17,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const narrow = matchMedia('(max-width: 720px)');
 
 // The camera: how far it stands, in metres, and how high above the horizon.
-const DISTANCE = 334;
+export const DISTANCE = 334;
 const ELEVATION = 0.778;
 const FLOOR = 3.1;
 // Rise of the roofs per metre.
@@ -42,7 +42,7 @@ const TRAVEL = 0.95;
 const TURN = -0.87592;
 const LINES = [-39.2, -34.9, -24, -18.3];
 
-const COMMON = `
+export const COMMON = `
 uniform vec2 uView;     // canvas size, CSS pixels
 uniform vec2 uCentre;   // where the first building stands, CSS pixels
 uniform float uZoom;    // CSS pixels per metre
@@ -77,13 +77,13 @@ vec4 project(vec3 p, float delay, float bias) {
 vec4 clip(vec4 at) { return vec4(toNdc(at.xy) * at.w, at.zw); }
 `;
 
-const SOLID_VERT = `
+export const SOLID_VERT = `
 attribute vec4 aPos; // x, y, height, delay
 ${COMMON}
 void main() { gl_Position = clip(project(aPos.xyz, aPos.w, 0.0)); }
 `;
 
-const SOLID_FRAG = `
+export const SOLID_FRAG = `
 precision mediump float;
 void main() { gl_FragColor = vec4(0.0); }
 `;
@@ -151,7 +151,7 @@ void main() {
 }
 `;
 
-const DOT_FRAG = `
+export const DOT_FRAG = `
 precision mediump float;
 varying float vAlpha;
 varying float vSize;
@@ -168,12 +168,12 @@ void main() {
 const delayAt = (x, y) => Math.min(1, Math.hypot(x, y) / 240);
 
 // Walks a line in even steps, both ends included.
-function along(x0, y0, x1, y1, step, dot) {
+export function along(x0, y0, x1, y1, step, dot) {
   const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / step));
   for (let i = 0; i <= n; i++) dot(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n);
 }
 
-function contains(p, x, y) {
+export function contains(p, x, y) {
   let inside = false;
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
     if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
@@ -204,7 +204,85 @@ function roofShape([ax, ay, bx, by, w, hipA, hipB]) {
 }
 
 // How a surface facing (nx, ny) on the ground meets the sun, -1..1.
-const facing = (nx, ny) => nx * SUN[0] + ny * SUN[1];
+export const facing = (nx, ny) => nx * SUN[0] + ny * SUN[1];
+
+// Trees hide what is behind them too: a plain ball, inside their dots.
+export function treeSolid(trees, vertex) {
+  for (const [x, y, rad, h] of trees) {
+    const v = vertex(x, y);
+    const ball = (i, j) => {
+      const a = (i / 8) * Math.PI * 2, b = (j / 5) * Math.PI;
+      v([x + Math.cos(a) * Math.sin(b) * rad * 0.82, y + Math.sin(a) * Math.sin(b) * rad * 0.82], h * (0.55 - 0.37 * Math.cos(b)));
+    };
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 5; j++) {
+        ball(i, j); ball(i + 1, j); ball(i + 1, j + 1);
+        ball(i, j); ball(i + 1, j + 1); ball(i, j + 1);
+      }
+    }
+  }
+}
+
+// Trees: dots spread evenly over a ball, the sunny side brighter.
+export function treeDots(trees, put) {
+  for (const [x, y, rad, h] of trees) {
+    const delay = delayAt(x, y);
+    const n = Math.round(60 * rad * Math.sqrt(h / 4));
+    for (let i = 0; i < n; i++) {
+      const up = 1 - (2 * (i + 0.5)) / n, a = i * 2.39996;
+      const flat = Math.sqrt(1 - up * up);
+      const cx = Math.cos(a) * flat, cy = Math.sin(a) * flat;
+      // Lumpy rather than round, and the same on every visit.
+      const lump = 1 + 0.12 * Math.sin(a * 3 + x) * Math.cos(up * 7 + y);
+      const light = 0.26 + 0.2 * facing(cx, cy) + 0.14 * up;
+      put(x + cx * rad * lump, y + cy * rad * lump, h * (0.55 + 0.45 * up * lump), Math.max(0.08, light), delay);
+    }
+  }
+}
+
+// Roads by their two kerbs, open where another road joins. Returns whether a
+// place is on a road.
+export function kerbs(roads, step, put) {
+  const segments = [];
+  roads.forEach(([w, line], road) => {
+    for (let i = 2; i < line.length; i += 2) {
+      const [ax, ay, bx, by] = line.slice(i - 2, i + 2);
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len > 0.01) segments.push({ road, w, ax, ay, bx, by, len, dx: (bx - ax) / len, dy: (by - ay) / len });
+    }
+  });
+  const onRoad = (x, y, self) =>
+    segments.some((s) => {
+      if (s === self) return false;
+      const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (y - s.ay) * s.dy));
+      return Math.hypot(x - s.ax - s.dx * t, y - s.ay - s.dy * t) < s.w / 2 - 0.25;
+    });
+  for (const s of segments) {
+    const light = s.w < 3 ? 0.35 : 0.85;
+    along(s.ax, s.ay, s.bx, s.by, step, (x, y) => {
+      for (const side of [-1, 1]) {
+        const px = x - s.dy * side * (s.w / 2), py = y + s.dx * side * (s.w / 2);
+        if (!onRoad(px, py, s)) put(px, py, light);
+      }
+    });
+  }
+  return onRoad;
+}
+
+// A track by its two rails and its sleepers.
+export function sleepers(line, put) {
+  for (let i = 2; i < line.length; i += 2) {
+    const [ax, ay, bx, by] = line.slice(i - 2, i + 2);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = -(by - ay) / len, ny = (bx - ax) / len;
+    along(ax, ay, bx, by, 0.7, (x, y) => {
+      for (const o of [-0.75, 0.75]) put(x + nx * o, y + ny * o, 0.42, false);
+    });
+    along(ax, ay, bx, by, 2.1, (x, y) => {
+      for (const o of [-1.3, 0, 1.3]) put(x + nx * o, y + ny * o, 0.2, true);
+    });
+  }
+}
 
 function solids({ buildings, boxes, trees }) {
   const out = [];
@@ -242,20 +320,7 @@ function solids({ buildings, boxes, trees }) {
     walls(p, z0, z1, v);
     for (const i of [0, 1, 2, 0, 2, 3]) v(c(i), z1);
   }
-  // Trees hide what is behind them too: a plain ball, inside their dots.
-  for (const [x, y, rad, h] of trees) {
-    const v = vertex(x, y);
-    const ball = (i, j) => {
-      const a = (i / 8) * Math.PI * 2, b = (j / 5) * Math.PI;
-      v([x + Math.cos(a) * Math.sin(b) * rad * 0.82, y + Math.sin(a) * Math.sin(b) * rad * 0.82], h * (0.55 - 0.37 * Math.cos(b)));
-    };
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 5; j++) {
-        ball(i, j); ball(i + 1, j); ball(i + 1, j + 1);
-        ball(i, j); ball(i + 1, j + 1); ball(i, j + 1);
-      }
-    }
-  }
+  treeSolid(trees, vertex);
   return new Float32Array(out);
 }
 
@@ -375,45 +440,9 @@ function dots({ buildings, roads, rails, boxes, trees }) {
     }
   });
 
-  // Trees: dots spread evenly over a ball, the sunny side brighter.
-  for (const [x, y, rad, h] of trees) {
-    const delay = delayAt(x, y);
-    const n = Math.round(60 * rad * Math.sqrt(h / 4));
-    for (let i = 0; i < n; i++) {
-      const up = 1 - (2 * (i + 0.5)) / n, a = i * 2.39996;
-      const flat = Math.sqrt(1 - up * up);
-      const cx = Math.cos(a) * flat, cy = Math.sin(a) * flat;
-      // Lumpy rather than round, and the same on every visit.
-      const lump = 1 + 0.12 * Math.sin(a * 3 + x) * Math.cos(up * 7 + y);
-      const light = 0.26 + 0.2 * facing(cx, cy) + 0.14 * up;
-      out.push(x + cx * rad * lump, y + cy * rad * lump, h * (0.55 + 0.45 * up * lump), delay, Math.max(0.08, light), 0);
-    }
-  }
+  treeDots(trees, (x, y, z, light, delay) => out.push(x, y, z, delay, light, 0));
 
-  // Roads by their two kerbs, open where another road joins.
-  const segments = [];
-  roads.forEach(([w, line], road) => {
-    for (let i = 2; i < line.length; i += 2) {
-      const [ax, ay, bx, by] = line.slice(i - 2, i + 2);
-      const len = Math.hypot(bx - ax, by - ay);
-      if (len > 0.01) segments.push({ road, w, ax, ay, bx, by, len, dx: (bx - ax) / len, dy: (by - ay) / len });
-    }
-  });
-  const onRoad = (x, y, self) =>
-    segments.some((s) => {
-      if (s === self) return false;
-      const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (y - s.ay) * s.dy));
-      return Math.hypot(x - s.ax - s.dx * t, y - s.ay - s.dy * t) < s.w / 2 - 0.25;
-    });
-  for (const s of segments) {
-    const light = s.w < 3 ? 0.35 : 0.85;
-    along(s.ax, s.ay, s.bx, s.by, 0.8, (x, y) => {
-      for (const side of [-1, 1]) {
-        const px = x - s.dy * side * (s.w / 2), py = y + s.dx * side * (s.w / 2);
-        if (Math.hypot(px, py) < REACH && !onRoad(px, py, s)) out.push(px, py, 0, 0, light, 0);
-      }
-    });
-  }
+  const onRoad = kerbs(roads, 0.8, (x, y, light) => Math.hypot(x, y) < REACH && out.push(x, y, 0, 0, light, 0));
 
   // How light the ground is: faint, left out on the roads and in the buildings' shadows: it
   // sets the blocks down on something, and shows how tall they are.
@@ -439,17 +468,7 @@ function dots({ buildings, roads, rails, boxes, trees }) {
     return away > DETAILED || shaded(x, y) || onRoad(x, y) ? 0 : 0.27 * Math.min(1, (DETAILED - away) / 40);
   };
 
-  // Each track by its two rails and its sleepers.
-  for (const [ax, ay, bx, by] of rails.flatMap((l) => l.slice(2).map((_, i) => l.slice(i, i + 4)).filter((q, i) => i % 2 === 0 && q.length === 4))) {
-    const len = Math.hypot(bx - ax, by - ay) || 1;
-    const nx = -(by - ay) / len, ny = (bx - ax) / len;
-    along(ax, ay, bx, by, 0.7, (x, y) => {
-      if (Math.hypot(x, y) < REACH) for (const o of [-0.75, 0.75]) out.push(x + nx * o, y + ny * o, 0, 0, 0.42, 0);
-    });
-    along(ax, ay, bx, by, 2.1, (x, y) => {
-      if (Math.hypot(x, y) < DETAILED) for (const o of [-1.3, 0, 1.3]) out.push(x + nx * o, y + ny * o, 0, 0, 0.2, 0);
-    });
-  }
+  for (const line of rails) sleepers(line, (x, y, light, tie) => Math.hypot(x, y) < (tie ? DETAILED : REACH) && out.push(x, y, 0, 0, light, 0));
   return { points: new Float32Array(out), ground };
 }
 
@@ -525,7 +544,7 @@ function follow(line) {
   };
 }
 
-const ease = (t) => {
+export const ease = (t) => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 };
