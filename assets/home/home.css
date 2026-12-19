@@ -319,6 +319,11 @@ main {
   margin: 0;
 }
 
+/* The coordinates go to a new line together. */
+.specs .dim {
+  white-space: nowrap;
+}
+
 .specs a {
   border-bottom: 1px solid var(--accent);
 }
@@ -421,6 +426,33 @@ main {
   width: 320px;
   height: 320px;
   margin: -44px calc(-1 * clamp(0px, (100vw - 1060px) / 2, 170px)) 0 auto;
+}
+
+/* With room for it the office stands beside the text, not under it. */
+@media (min-width: 1200px) {
+  .js:not(.no-webgl) .entry--office:has(.office-spot:not([hidden])) {
+    display: grid;
+  }
+
+  .js:not(.no-webgl) .entry--office:has(.office-spot:not([hidden])) > * {
+    grid-area: 1 / 1;
+  }
+
+  .js:not(.no-webgl) .entry--office:has(.office-spot:not([hidden])) .entry__points {
+    max-width: calc(240px + clamp(0px, (100vw - 1060px) / 2, 170px));
+  }
+
+  .js .entry--office .office-spot {
+    justify-self: end;
+    margin-top: 26px;
+  }
+}
+
+/* Under the text it keeps clear of the last line. */
+@media (min-width: 721px) and (max-width: 1199px) {
+  .js .entry--office:has(.entry__points) .office-spot {
+    margin-top: -8px;
+  }
 }
 
 .no-webgl .office-spot,
