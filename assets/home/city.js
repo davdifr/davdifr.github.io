@@ -173,6 +173,13 @@ export function along(x0, y0, x1, y1, step, dot) {
   for (let i = 0; i <= n; i++) dot(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n);
 }
 
+// The middles of whole steps from one edge to the other, so that a surface's dots
+// are even on both sides.
+export function rows(from, to, step) {
+  const n = Math.max(1, Math.round((to - from) / step));
+  return Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n);
+}
+
 export function contains(p, x, y) {
   let inside = false;
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
@@ -395,8 +402,9 @@ function dots({ buildings, roads, rails, boxes, trees }) {
         const [x, y] = f.at(u, v), z = f.local(u, v);
         if (z >= 0 && shown(x, y, z)) dot(x, y, h + z, light);
       };
-      for (let u = step / 2; u < f.L; u += step) {
-        for (let v = -f.w + step / 2; v < f.w; v += step) {
+      const slope = rows(0, f.w, step);
+      for (const u of rows(0, f.L, step)) {
+        for (const v of [...slope.map((o) => -o), ...slope]) {
           let nx = -f.uy * Math.sign(v), ny = f.ux * Math.sign(v);
           const side = f.w - Math.abs(v);
           if (f.hipA && u < side) [nx, ny] = [-f.ux, -f.uy];
@@ -423,9 +431,23 @@ function dots({ buildings, roads, rails, boxes, trees }) {
       }
     });
     if (!shapes.length) {
-      const xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2);
-      for (let x = Math.min(...xs); x < Math.max(...xs); x += step) {
-        for (let y = Math.min(...ys); y < Math.max(...ys); y += step) if (contains(p, x, y)) dot(x, y, h, 0.3);
+      // Flat: in rows along its longest wall.
+      let ux = 1, uy = 0, longest = 0;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        const len = Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]);
+        if (len > longest) [longest, ux, uy] = [len, (p[i] - p[j]) / len, (p[i + 1] - p[j + 1]) / len];
+      }
+      const us = [], vs = [];
+      for (let i = 0; i < p.length; i += 2) {
+        us.push(p[i] * ux + p[i + 1] * uy);
+        vs.push(p[i + 1] * ux - p[i] * uy);
+      }
+      const across = rows(Math.min(...vs), Math.max(...vs), step);
+      for (const u of rows(Math.min(...us), Math.max(...us), step)) {
+        for (const v of across) {
+          const x = u * ux - v * uy, y = u * uy + v * ux;
+          if (contains(p, x, y)) dot(x, y, h, 0.3);
+        }
       }
     }
   });

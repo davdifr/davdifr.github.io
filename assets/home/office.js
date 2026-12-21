@@ -7,10 +7,11 @@
 // office.json holds it in metres around the building, whose long side runs up
 // the y axis: blocks (kind, bottom, top, outline, triangles), glass, ribs, loose
 // lines, the sign's rays, flags, roads, trees and cars. Outlines © OpenStreetMap
-// contributors, the rest measured on pictures from above. Only what is red there
-// is in the accent colour: the sign, the flags, a pipe.
+// contributors, the rest measured on pictures from above, and all of it squared up
+// on the building's axes. Only what is red there is in the accent colour: the sign,
+// the flags, a pipe.
 
-import { COMMON, DISTANCE, DOT_FRAG, SOLID_FRAG, SOLID_VERT, along, contains, ease, facing, kerbs, treeDots, treeSolid } from './city.js';
+import { COMMON, DISTANCE, DOT_FRAG, SOLID_FRAG, SOLID_VERT, along, contains, ease, facing, kerbs, rows, treeDots, treeSolid } from './city.js';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const narrow = matchMedia('(max-width: 720px)');
@@ -181,8 +182,9 @@ function dots({ blocks, skylight, glass, ribs, lines, logo, flags, roads, trees,
     const on = blocks.filter((b) => b[2] > z1 && b[1] <= z1 && b[3] !== flat).map((b) => b[3]);
     const step = kind === MAIN ? 1.1 : 1.7;
     const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
-    for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) {
-      for (let y = Math.min(...ys) + step / 2; y < Math.max(...ys); y += step) {
+    const up = rows(Math.min(...ys), Math.max(...ys), step);
+    for (const x of rows(Math.min(...xs), Math.max(...xs), step)) {
+      for (const y of up) {
         if (contains(flat, x, y) && !on.some((o) => contains(o, x, y))) put(x, y, z1, (kind === MAIN ? 0.3 : 0.2));
       }
     }
@@ -202,8 +204,9 @@ function dots({ blocks, skylight, glass, ribs, lines, logo, flags, roads, trees,
   edge(top[0], z + rise, top[1], z + rise, 0.45, 1);
   for (let k = 1; k < 11; k++) {
     const y = p[0][1] + ((p[3][1] - p[0][1]) * k) / 11;
-    const r = [(top[0][0] + top[1][0]) / 2, Math.max(top[1][1], Math.min(top[0][1], y))];
-    for (const side of [p[0][0], p[1][0]]) edge([side, y], z, r, z + rise, 0.6, 0.5);
+    // Straight up to the ridge, or near the ends to where the glass turns.
+    const up = Math.min(1, Math.min(p[0][1] - y, y - p[3][1]) / (p[0][1] - top[0][1]));
+    for (const side of [p[0][0], p[1][0]]) edge([side, y], z, [side + (top[0][0] - side) * up, y], z + rise * up, 0.6, 0.5);
   }
 
   // Glass: the mullions of each pane, a little in front of the wall.
